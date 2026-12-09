@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import codecs
+import logging
 from collections.abc import AsyncIterator
 from contextlib import AbstractAsyncContextManager
 from typing import Any
@@ -13,6 +14,8 @@ from .const import (
     supports_affective_dialog,
 )
 from .live import LiveConfig, LiveEvent, LiveTool, LiveToolCall, LiveToolResponse
+
+_LOGGER = logging.getLogger(__name__)
 
 _SUPPORTED_SCHEMA_KEYS = {
     "type",
@@ -181,10 +184,13 @@ class GeminiLiveSession:
         while True:
             interrupted_turn = False
             receive_next_turn = False
+            awaiting_tool_result = False
             async for response in self._session.receive():
                 interaction_status = _interaction_status(response)
                 interaction_in_progress = interaction_status == "IN_PROGRESS"
                 if response.tool_call:
+                    awaiting_tool_result = True
+                    _LOGGER.debug("live event: %s", _summarise_response(response))
                     yield LiveEvent(
                         tool_calls=[
                             LiveToolCall(
@@ -197,7 +203,9 @@ class GeminiLiveSession:
                     )
 
                 content = response.server_content
+                content_turn_complete = False
                 if content:
+                    _LOGGER.debug("live event: %s", _summarise_response(response))
                     if content.model_turn:
                         for part in content.model_turn.parts or []:
                             if part.text:
@@ -214,7 +222,13 @@ class GeminiLiveSession:
                     interrupted = bool(getattr(content, "interrupted", False))
                     if interrupted:
                         interrupted_turn = True
-                    if content.turn_complete:
+                    if content.turn_complete and awaiting_tool_result:
+                        # Gemini 4 Live completes the turn as soon as it has issued a
+                        # function call; the spoken answer arrives in the next turn.
+                        awaiting_tool_result = False
+                        receive_next_turn = True
+                    elif content.turn_complete:
+                        content_turn_complete = True
                         # The SDK ends receive() at each completed server turn.
                         # In barge-in mode, ordinary completion must not close
                         # the listener: the satellite can still be playing and
@@ -225,7 +239,7 @@ class GeminiLiveSession:
                             self._extended_thinking
                             and (interrupted_turn or interaction_in_progress)
                         )
-                    terminal_turn = bool(content.turn_complete) and not (
+                    terminal_turn = content_turn_complete and not (
                         self._extended_thinking and interaction_in_progress
                     )
                     if interrupted or terminal_turn:
@@ -366,6 +380,13 @@ def _gemini_schema(schema: dict[str, Any]) -> dict[str, Any]:
             value = _gemini_schema(value)
         elif key == "properties":
             value = {name: _gemini_schema(item) for name, item in value.items()}
+        elif key == "enum" and isinstance(value, list):
+            # Home Assistant tool schemas can carry a null inside an enum (an
+            # optional choice); the SDK's schema validation rejects it, which
+            # aborts the whole session setup.
+            value = [item for item in value if item is not None]
+            if not value:
+                continue
         result[key] = value
 
     if result.get("enum") and result.get("type") != "STRING":
@@ -392,3 +413,25 @@ def _escape_decode(value: Any) -> Any:
     if isinstance(value, dict):
         return {key: _escape_decode(item) for key, item in value.items()}
     return value
+
+
+def _summarise_response(response):
+    """Compact description of one server event, for diagnosing a model's wire shape."""
+    bits = []
+    if getattr(response, "tool_call", None):
+        bits.append("tool_call=%s" % [c.name for c in response.tool_call.function_calls or []])
+    content = getattr(response, "server_content", None)
+    if content is not None:
+        for field in ("model_turn", "turn_complete", "interrupted",
+                      "input_transcription", "output_transcription", "generation_complete"):
+            value = getattr(content, field, None)
+            if value:
+                if field == "model_turn":
+                    parts = getattr(value, "parts", None) or []
+                    kinds = ["text" if getattr(p, "text", None)
+                             else "audio" if getattr(getattr(p, "inline_data", None), "data", None)
+                             else "other" for p in parts]
+                    bits.append("model_turn=%s" % kinds)
+                else:
+                    bits.append(field)
+    return ", ".join(bits) or "empty"
