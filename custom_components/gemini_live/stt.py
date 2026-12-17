@@ -1355,8 +1355,11 @@ class LiveModelSTT(SpeechToTextEntity):
             receive_task = asyncio.create_task(receive_responses())
             _LOGGER.warning("[turn=%s] created send and receive tasks", turn_id)
 
+            published_user_text: str | None = None
+
             async def publish_streaming_turn() -> None:
                 """Release the pipeline once the live model starts producing audio."""
+                nonlocal published_user_text
                 await first_audio.wait()
                 if not support_barge_in:
                     # Do not advance Home Assistant to conversation/TTS while
@@ -1375,9 +1378,20 @@ class LiveModelSTT(SpeechToTextEntity):
                     except TimeoutError:
                         pass
 
-                user_text = (
-                    "".join(input_transcript_parts).strip() or fallback_user_text
-                )
+                transcript = "".join(input_transcript_parts).strip()
+                user_text = transcript or fallback_user_text
+                # These read-only sentence triggers would replace the already
+                # generated Gemini audio with text this TTS entity can't speak.
+                if isinstance(self, GeminiLiveSTT) and " ".join(
+                    transcript.casefold().replace("’", "'").rstrip(".?!").split()
+                ) in {
+                    "what's on my calendar today",
+                    "what is on my calendar today",
+                    "what's on my shopping list",
+                    "what is on my shopping list",
+                }:
+                    user_text = fallback_user_text
+                published_user_text = user_text
                 # HA persistently caches TTS audio by message. A per-turn message
                 # prevents it from replaying an earlier live-model audio stream.
                 tts_message = f"{self.tts_placeholder} {turn_id}"
@@ -1397,7 +1411,7 @@ class LiveModelSTT(SpeechToTextEntity):
                 _LOGGER.warning(
                     "[turn=%s] released streaming TTS after first audio; user_transcript=%r",
                     turn_id,
-                    user_text[:80],
+                    (transcript or user_text)[:80],
                 )
 
             publish_task = asyncio.create_task(publish_streaming_turn())
@@ -1575,7 +1589,7 @@ class LiveModelSTT(SpeechToTextEntity):
             # Must match the user_text published with the streaming turn so
             # the conversation agent's voice-turn lookup succeeds.
             return SpeechResult(
-                input_transcript or fallback_user_text,
+                published_user_text or input_transcript or fallback_user_text,
                 SpeechResultState.SUCCESS,
             )
         if not final_text:

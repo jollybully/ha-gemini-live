@@ -14,6 +14,7 @@ from .const import (
     DEFAULT_VOICE,
     EXTENDED_THINKING_MODEL,
     GEMINI_4_LIVE_MODEL,
+    GEMINI_LIVE_1_MODEL,
     SPEECH_LANGUAGE_MODELS,
     THINKING_LEVELS,
     supports_affective_dialog,
@@ -36,7 +37,7 @@ _SUPPORTED_SCHEMA_KEYS = {
 # Model generations whose default function-calling mode is asynchronous
 # (NON_BLOCKING). Opt into BLOCKING for fast sessions. Background thinking
 # requires NON_BLOCKING declarations and uses a separate interaction lifecycle.
-_ASYNC_FUNCTION_CALLING_MODEL_PREFIXES = ("gemini-3.8", GEMINI_4_LIVE_MODEL)
+_ASYNC_FUNCTION_CALLING_MODEL_PREFIXES = ("gemini-3.8", GEMINI_4_LIVE_MODEL, GEMINI_LIVE_1_MODEL)
 
 
 def _uses_async_function_calling(model: str | None) -> bool:
@@ -131,7 +132,8 @@ class _GeminiConnect:
         )
         self._support_barge_in = config.support_barge_in
         self._gemini_4_thinking = (
-            config.model == GEMINI_4_LIVE_MODEL and "thinking_config" in session_config
+            config.model in (GEMINI_4_LIVE_MODEL, GEMINI_LIVE_1_MODEL)
+            and "thinking_config" in session_config
         )
         self._extended_thinking = (
             config.model == EXTENDED_THINKING_MODEL or self._gemini_4_thinking
@@ -321,7 +323,7 @@ class GeminiLiveSession:
 
 def _gemini_config(config: LiveConfig) -> dict[str, Any]:
     voice_config: dict[str, Any]
-    if config.use_extended_voices and config.model == GEMINI_4_LIVE_MODEL:
+    if config.use_extended_voices and config.model in (GEMINI_4_LIVE_MODEL, GEMINI_LIVE_1_MODEL):
         voice_config = {"voice": config.voice}
     else:
         voice = DEFAULT_VOICE if config.use_extended_voices else config.voice
@@ -376,7 +378,8 @@ def _gemini_config(config: LiveConfig) -> dict[str, Any]:
             "thinking_level": config.thinking_level or DEFAULT_THINKING_LEVEL
         }
     elif (
-        config.model == GEMINI_4_LIVE_MODEL and config.thinking_level in THINKING_LEVELS
+        config.model in (GEMINI_4_LIVE_MODEL, GEMINI_LIVE_1_MODEL)
+        and config.thinking_level in THINKING_LEVELS
     ):
         result["thinking_config"] = {"thinking_level": config.thinking_level}
     if config.search_grounding:
@@ -449,6 +452,12 @@ def _gemini_schema(schema: dict[str, Any]) -> dict[str, Any]:
             value = _gemini_schema(value)
         elif key == "properties":
             value = {name: _gemini_schema(item) for name, item in value.items()}
+        elif key == "enum" and isinstance(value, list):
+            # Home Assistant tool schemas can carry a null inside an enum (an
+            # optional choice); the SDK's schema validation rejects it.
+            value = [item for item in value if item is not None]
+            if not value:
+                continue
         result[key] = value
 
     if result.get("enum") and result.get("type") != "STRING":

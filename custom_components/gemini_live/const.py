@@ -144,8 +144,10 @@ ELEVENLABS_SYSTEM_INSTRUCTION = (
 )
 
 GEMINI_4_LIVE_MODEL = "gemini-4-live"
+GEMINI_LIVE_1_MODEL = "gemini-live-1"
 EXTENDED_THINKING_MODEL = "gemini-3.8-live-extended-thinking"
 AVAILABLE_MODELS = [
+    GEMINI_LIVE_1_MODEL,
     GEMINI_4_LIVE_MODEL,
     "gemini-3.8-live",
     EXTENDED_THINKING_MODEL,
@@ -158,6 +160,7 @@ GEMINI_4_DEFAULT_THINKING_LEVEL = "minimal"
 GEMINI_4_THINKING_LEVELS = [GEMINI_4_DEFAULT_THINKING_LEVEL, *THINKING_LEVELS]
 
 SPEECH_LANGUAGE_MODELS = {
+    GEMINI_LIVE_1_MODEL,
     GEMINI_4_LIVE_MODEL,
     "gemini-3.8-live",
     EXTENDED_THINKING_MODEL,
@@ -166,7 +169,7 @@ SPEECH_LANGUAGE_MODELS = {
 
 def supports_thinking_level(model: str | None) -> bool:
     """Return whether a model exposes configurable background reasoning."""
-    return model in (GEMINI_4_LIVE_MODEL, EXTENDED_THINKING_MODEL)
+    return model in (GEMINI_4_LIVE_MODEL, GEMINI_LIVE_1_MODEL, EXTENDED_THINKING_MODEL)
 
 
 # Model generations that expose the affective-dialog setting. Affective
