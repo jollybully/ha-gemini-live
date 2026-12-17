@@ -145,6 +145,9 @@ ELEVENLABS_SYSTEM_INSTRUCTION = (
 
 GEMINI_4_LIVE_MODEL = "gemini-4-live"
 GEMINI_LIVE_1_MODEL = "gemini-live-1"
+# Models that share the Gemini 4 generation behaviour: thinking levels with a
+# "minimal" default, the extended voice catalog and a speech-language picker.
+GEMINI_4_GENERATION_MODELS = (GEMINI_4_LIVE_MODEL, GEMINI_LIVE_1_MODEL)
 EXTENDED_THINKING_MODEL = "gemini-3.8-live-extended-thinking"
 AVAILABLE_MODELS = [
     GEMINI_LIVE_1_MODEL,

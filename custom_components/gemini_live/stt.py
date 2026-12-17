@@ -71,6 +71,7 @@ from .const import (
     DEFAULT_SEARCH_GROUNDING,
     DOMAIN,
     GEMINI_4_DEFAULT_THINKING_LEVEL,
+    GEMINI_4_GENERATION_MODELS,
     GEMINI_4_LIVE_MODEL,
     GEMINI_LIVE_TTS_PLACEHOLDER,
     GEMINI_SESSION_MANAGER_KEY,
@@ -814,7 +815,7 @@ class LiveModelSTT(SpeechToTextEntity):
             thinking_level=config.get(
                 CONF_THINKING_LEVEL,
                 GEMINI_4_DEFAULT_THINKING_LEVEL
-                if model == GEMINI_4_LIVE_MODEL
+                if model in GEMINI_4_GENERATION_MODELS
                 else DEFAULT_THINKING_LEVEL,
             ),
         )
